@@ -33,3 +33,22 @@ Issues = "https://github.com/tomduck/electrostatics/issues"
 
 [tool.setuptools]
 py-modules = ["electrostatics"]
+
+[tool.pylint.main]
+py-version = "3.11"
+recursive = true
+
+[tool.pylint.basic]
+# Examples and scripts are standalone programs with hyphenated names
+module-rgx = "[a-z_][a-z0-9_-]*$"
+# Physics symbols: E and V methods, line length L, field components
+good-names-rgxs = ["^E(para|perp)?$", "^[VL]$"]
+
+[tool.pylint."messages control"]
+# The examples are deliberately self-contained, so they repeat each other
+disable = ["duplicate-code"]
+
+[tool.pyright]
+include = ["electrostatics.py", "test", "scripts", "examples"]
+pythonVersion = "3.11"
+reportMissingParameterType = "error"

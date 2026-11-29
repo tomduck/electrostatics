@@ -48,7 +48,7 @@ FIGURES = {
 }
 
 
-def render(example, outdir):
+def render(example: str, outdir: pathlib.Path) -> None:
     """Runs the example and saves its figures.  Called in a child process."""
 
     # pylint: disable=import-outside-toplevel
@@ -58,7 +58,7 @@ def render(example, outdir):
 
     names = FIGURES.get(example, [example])
 
-    def show():
+    def show() -> None:
         nums = pyplot.get_fignums()
         if len(nums) != len(names):
             raise RuntimeError(f'{example}: made {len(nums)} figure(s); '
@@ -75,7 +75,7 @@ def render(example, outdir):
     runpy.run_path(sys.argv[0], run_name='__main__')
 
 
-def run(example, outdir):
+def run(example: str, outdir: pathlib.Path) -> tuple[bool, float, str]:
     """Renders one example in a child process; returns (ok, seconds, log)."""
     start = time.monotonic()
     proc = subprocess.run(
@@ -84,7 +84,7 @@ def run(example, outdir):
     return proc.returncode == 0, time.monotonic() - start, proc.stderr
 
 
-def main():
+def main() -> None:
     """Parses arguments and renders the examples in parallel."""
     parser = argparse.ArgumentParser(
         description='Regenerates images/ from examples/.')

@@ -16,9 +16,11 @@
 
 """electrostatics.py - classes for electrostatics problems"""
 
-import functools
+from collections.abc import Sequence
+from typing import Any, Protocol, TypeAlias
 
 import numpy
+import numpy.typing as npt
 from numpy import array, arange, linspace, meshgrid, zeros_like, ones_like
 from numpy import log10, sin, cos, arctan2, arccos, sqrt, fabs, cumsum
 from numpy import radians, pi, inf
@@ -33,118 +35,153 @@ from scipy.interpolate import splrep, splev
 
 import matplotlib
 from matplotlib import pyplot
+from matplotlib.patches import Circle
 
-# The area of interest
-XMIN, XMAX = None, None
-YMIN, YMAX = None, None
-ZOOM = None
-XOFFSET = None
+# Type aliases.  A point is a 2-vector (shape (2,)); most functions also
+# accept N points (shape (N, 2)) and then return one result per point.
+Points: TypeAlias = npt.ArrayLike
+FloatArray: TypeAlias = npt.NDArray[numpy.floating[Any]]
+BoolArray: TypeAlias = npt.NDArray[numpy.bool_]
+Values: TypeAlias = float | FloatArray  # A float for one point, else an array
 
-
-#-----------------------------------------------------------------------------
-# Decorators
-
-def arrayargs(func):
-    """Ensures all args are arrays."""
-    @functools.wraps(func)
-    def wrapper(*args, **kwargs):
-        """Ensures all args are arrays."""
-        return func(*[array(a) for a in args], **kwargs)
-    return wrapper
+# The area of interest (set by init())
+XMIN: float | None = None
+XMAX: float | None = None
+YMIN: float | None = None
+YMAX: float | None = None
+ZOOM: float | None = None
+XOFFSET: float | None = None
 
 
 #-----------------------------------------------------------------------------
 # Functions
 
-# pylint: disable=too-many-arguments
-def init(xmin, xmax, ymin, ymax, zoom=1, xoffset=0):
+# pylint: disable=too-many-arguments, too-many-positional-arguments
+def init(xmin: float, xmax: float, ymin: float, ymax: float,
+         zoom: float = 1, xoffset: float = 0) -> None:
     """Initializes the domain."""
     # pylint: disable=global-statement
     global XMIN, XMAX, YMIN, YMAX, ZOOM, XOFFSET
     XMIN, XMAX, YMIN, YMAX, ZOOM, XOFFSET = \
       xmin, xmax, ymin, ymax, zoom, xoffset
 
-def norm(x):
+def _domain() -> tuple[float, float, float, float, float, float]:
+    """Returns (xmin, xmax, ymin, ymax, zoom, xoffset) as set by init()."""
+    # pylint: disable=too-many-boolean-expressions
+    if XMIN is None or XMAX is None or YMIN is None or YMAX is None \
+      or ZOOM is None or XOFFSET is None:
+        raise ValueError('Domain must be set using init().')
+    return XMIN, XMAX, YMIN, YMAX, ZOOM, XOFFSET
+
+def _window() -> tuple[tuple[float, float], tuple[float, float]]:
+    """Returns the x and y limits of the plotted window."""
+    xmin, xmax, ymin, ymax, zoom, xoffset = _domain()
+    return (xmin/zoom+xoffset, xmax/zoom+xoffset), (ymin/zoom, ymax/zoom)
+
+def norm(x: Points) -> Values:
     """Returns the magnitude of the vector x."""
     return sqrt(numpy.sum(array(x)**2, axis=-1))
 
-@arrayargs
-def point_line_distance(x0, x1, x2):
+def point_line_distance(x0: Points, x1: Points, x2: Points) -> Values:
     """Finds the shortest distance between the point x0 and the line x1 to x2.
     Ref: https://mathworld.wolfram.com/Point-LineDistance3-Dimensional.html"""
+    x0, x1, x2 = array(x0), array(x1), array(x2)
     assert x1.shape == x2.shape == (2,)
     a, b = x0-x1, x0-x2
     # z-component of the cross product a x b
     return fabs(a[..., 0]*b[..., 1] - a[..., 1]*b[..., 0])/norm(x2-x1)
 
-@arrayargs
-def angle(x0, x1, x2):
+def angle(x0: Points, x1: Points, x2: Points) -> Values:
     """Returns angle between three points.
     Ref: https://stackoverflow.com/questions/1211212"""
+    x0, x1, x2 = array(x0), array(x1), array(x2)
     assert x1.shape == x2.shape == (2,)
     a, b = x1 - x0, x1 - x2
     return arccos(dot(a, b)/(norm(a)*norm(b)))
 
-@arrayargs
-def is_left(x0, x1, x2):
+def is_left(x0: Points, x1: Points, x2: Points) -> bool | BoolArray:
     """Returns True if x0 is left of the line between x1 and x2,
     False otherwise.  Ref: https://stackoverflow.com/questions/1560492"""
+    x0, x1, x2 = array(x0), array(x1), array(x2)
     assert x1.shape == x2.shape == (2,)
     matrix = array([x1-x0, x2-x0])
     if len(x0.shape) == 2:
         matrix = matrix.transpose((1, 2, 0))
     return det(matrix) > 0
 
-def lininterp2(x1, y1, x):
+def lininterp2(x1: npt.ArrayLike, y1: npt.ArrayLike,
+               x: npt.ArrayLike) -> FloatArray:
     """Linear interpolation at points x between numpy arrays (x1, y1).
     Only y1 is allowed to be two-dimensional.  The x1 values should be sorted
     from low to high.  Returns a numpy.array of y values corresponding to
     points x.
     """
-    return splev(x, splrep(x1, y1, s=0, k=1))
+    y = splev(x, splrep(x1, y1, s=0, k=1))
+    return numpy.asarray(y, dtype=numpy.float64)
 
-def finalize_plot():
+def finalize_plot() -> None:
     """Finalizes the plot."""
+    xlim, ylim = _window()
     ax = pyplot.gca()
     ax.set_xticks([])
     ax.set_yticks([])
-    pyplot.xlim(XMIN/ZOOM+XOFFSET, XMAX/ZOOM+XOFFSET)
-    pyplot.ylim(YMIN/ZOOM, YMAX/ZOOM)
+    pyplot.xlim(*xlim)
+    pyplot.ylim(*ylim)
     pyplot.subplots_adjust(left=0.01, right=0.99, top=0.99, bottom=0.01)
 
 
 #-----------------------------------------------------------------------------
 # Classes
 
+class Charge(Protocol):
+    """What ElectricField and Potential require of a charge."""
+
+    def E(self, x: Points) -> FloatArray:
+        """Electric field vector."""
+        ...
+
+    def V(self, x: Points) -> Values:
+        """Potential."""
+        ...
+
+    def is_close(self, x: Points) -> bool:
+        """Returns True if the point x is close to the charge."""
+        ...
+
+    def plot(self) -> None:
+        """Plots the charge."""
+        ...
+
+
 class PointCharge:
     """A point charge."""
 
     R = 0.01  # The effective radius of the charge
 
-    def __init__(self, q, x):
+    def __init__(self, q: float, x: Points) -> None:
         """Initializes the quantity of charge 'q' and position vector 'x'."""
         self.q, self.x = q, array(x)
 
-    def E(self, x):  # pylint: disable=invalid-name
+    def E(self, x: Points) -> FloatArray:
         """Electric field vector."""
         if self.q == 0:
             return numpy.zeros(numpy.shape(x))
         dx = x-self.x
         return (self.q*dx.T/numpy.sum(dx**2, axis=-1)**1.5).T
 
-    def V(self, x):  # pylint: disable=invalid-name
+    def V(self, x: Points) -> Values:
         """Potential."""
         return self.q/norm(x-self.x)
 
-    def is_close(self, x):
+    def is_close(self, x: Points) -> bool:
         """Returns True if x is close to the charge; false otherwise."""
-        return norm(x-self.x) < self.R
+        return bool(norm(x-self.x) < self.R)
 
-    def plot(self):
+    def plot(self) -> None:
         """Plots the charge."""
         color = 'b' if self.q < 0 else 'r' if self.q > 0 else 'k'
         r = 0.1*(sqrt(fabs(self.q))/2 + 1)
-        circle = pyplot.Circle(self.x, r, color=color, zorder=10)
+        circle = Circle(tuple(self.x), r, color=color, zorder=10)
         pyplot.gca().add_artist(circle)
 
 
@@ -152,12 +189,12 @@ class PointChargeFlatland(PointCharge):
     """A point charge in Flatland.
     Ref: https://physics.stackexchange.com/questions/44515"""
 
-    def E(self, x):  # pylint: disable=invalid-name
+    def E(self, x: Points) -> FloatArray:
         """Electric field vector."""
         dx = x-self.x
         return (self.q*dx.T/numpy.sum(dx**2, axis=-1)).T
 
-    def V(self, x):
+    def V(self, x: Points) -> Values:
         raise RuntimeError('Not implemented')
 
 
@@ -166,17 +203,17 @@ class LineCharge:
 
     R = 0.01  # The effective radius of the charge
 
-    def __init__(self, q, x1, x2):
+    def __init__(self, q: float, x1: Points, x2: Points) -> None:
         """Initializes the quantity of charge 'q' and end point vectors
         'x1' and 'x2'."""
         self.q, self.x1, self.x2 = q, array(x1), array(x2)
 
-    def get_lam(self):
-        """Returns the total charge on the line."""
-        return self.q / norm(self.x2 - self.x1)
+    def get_lam(self) -> float:
+        """Returns the linear charge density (charge per unit length)."""
+        return float(self.q / norm(self.x2 - self.x1))
     lam = property(get_lam)
 
-    def E(self, x):  # pylint: disable=invalid-name
+    def E(self, x: Points) -> FloatArray:
         """Electric field vector.
         Ref: https://web.archive.org/web/20240203203848/
              http://www.phys.uri.edu/gerhard/PHY204/tsl31.pdf
@@ -192,7 +229,7 @@ class LineCharge:
         # Calculate the parallel and perpendicular components
         sign = where(is_left(x, x1, x2), 1, -1)
 
-        # pylint: disable=invalid-name, invalid-unary-operand-type
+        # pylint: disable=invalid-unary-operand-type
         Epara = lam*(1/r2-1/r1)
         Eperp = -sign*lam*(cos(theta2)-cos(theta1))/where(a == 0, inf, a)
 
@@ -205,26 +242,27 @@ class LineCharge:
 
         return Eperp * (array([-dx[1], dx[0]])/norm(dx)) + Epara * (dx/norm(dx))
 
-    def is_close(self, x):
+    def is_close(self, x: Points) -> bool:
         """Returns True if x is close to the charge."""
 
         theta1 = angle(x, self.x1, self.x2)
         theta2 = angle(x, self.x2, self.x1)
 
         if theta1 < radians(90) and theta2 < radians(90):
-            return point_line_distance(x, self.x1, self.x2) < self.R
-        return numpy.min([norm(self.x1-x), norm(self.x2-x)], axis=0) < self.R
+            return bool(point_line_distance(x, self.x1, self.x2) < self.R)
+        r = numpy.min(array([norm(self.x1-x), norm(self.x2-x)]), axis=0)
+        return bool(r < self.R)
 
-    def V(self, x):  # pylint: disable=invalid-name
+    def V(self, x: Points) -> Values:
         """Potential.
         Ref: https://doi.org/10.1119/1.2348889
         """
         r1 = norm(x-self.x1)
         r2 = norm(x-self.x2)
-        L = norm(self.x2-self.x1)  # pylint: disable=invalid-name
+        L = norm(self.x2-self.x1)
         return self.lam*numpy.log((r1+r2+L)/(r1+r2-L))
 
-    def plot(self):
+    def plot(self) -> None:
         """Plots the charge."""
         color = 'b' if self.q < 0 else 'r' if self.q > 0 else 'k'
         x, y = zip(self.x1, self.x2)
@@ -236,16 +274,16 @@ class LineCharge:
 class FieldLine:
     """A Field Line."""
 
-    def __init__(self, x):
-        "Initializes the field line points 'x'."""
+    def __init__(self, x: Sequence[Points]) -> None:
+        """Initializes the field line points 'x'."""
         self.x = x
 
-    def plot(self, linewidth=None, linestyle='-',
-             startarrows=True, endarrows=True):
+    def plot(self, linewidth: float | None = None, linestyle: str = '-',
+             startarrows: bool = True, endarrows: bool = True) -> None:
         """Plots the field line and arrows."""
 
         if linewidth is None:
-            linewidth = matplotlib.rcParams['lines.linewidth']
+            linewidth = float(matplotlib.rcParams['lines.linewidth'])
 
         x, y = zip(*self.x)
         pyplot.plot(x, y, color='k', linewidth=linewidth, linestyle=linestyle)
@@ -270,33 +308,33 @@ class ElectricField:
 
     dt0 = 0.01  # The time step for integrations
 
-    def __init__(self, charges):
+    def __init__(self, charges: Sequence[Charge]) -> None:
         """Initializes the field given 'charges'."""
         self.charges = charges
 
-    def vector(self, x):
+    def vector(self, x: Points) -> FloatArray:
         """Returns the field vector."""
         return numpy.sum([charge.E(x) for charge in self.charges], axis=0)
 
-    def magnitude(self, x):
+    def magnitude(self, x: Points) -> Values:
         """Returns the magnitude of the field vector."""
         return norm(self.vector(x))
 
-    def angle(self, x):
+    def angle(self, x: Points) -> Values:
         """Returns the field vector's angle from the x-axis (in radians)."""
         return arctan2(*(self.vector(x).T[::-1])) # arctan2 gets quadrant right
 
-    def direction(self, x):
+    def direction(self, x: Points) -> FloatArray:
         """Returns a unit vector pointing in the direction of the field."""
         v = self.vector(x)
         return (v.T/norm(v)).T
 
-    def projection(self, x, a):
+    def projection(self, x: Points, a: Values) -> Values:
         """Returns the projection of the field vector on a line at given angle
         from x-axis."""
         return self.magnitude(x) * cos(a - self.angle(x))
 
-    def line(self, x0):
+    def line(self, x0: Points) -> FieldLine:
         """Returns the field line passing through x0.
         Refs: http://folk.uib.no/fcihh/seminar/lec1.pdf and lect2.pdf (archived
               at https://web.archive.org/)
@@ -305,15 +343,15 @@ class ElectricField:
         https://doi.org/10.1119/1.18237
         """
 
-        if None in [XMIN, XMAX, YMIN, YMAX]:
-            raise ValueError('Domain must be set using init().')
+        xmin, xmax, ymin, ymax, _, _ = _domain()
 
         # Set up integrator for the field line
-        streamline = lambda t, y: list(self.direction(y))
+        def streamline(_t: float, y: FloatArray) -> list[float]:
+            return list(self.direction(y))
         solver = ode(streamline).set_integrator('vode')
 
         # Initialize the coordinate lists
-        x = [x0]
+        x: list[Points] = [x0]
 
         # Integrate in both the forward and backward directions
         dt = 0.008
@@ -344,17 +382,16 @@ class ElectricField:
                         break
 
                 # Terminate line at charge or if it leaves the area of interest
-                if flag or not (XMIN < solver.y[0] < XMAX) or \
-                  not YMIN < solver.y[1] < YMAX:
+                if flag or not (xmin < solver.y[0] < xmax) or \
+                  not ymin < solver.y[1] < ymax:
                     break
 
         return FieldLine(x)
 
-    def plot(self, nmin=-3.5, nmax=1.5):
+    def plot(self, nmin: float = -3.5, nmax: float = 1.5) -> None:
         """Plots the field magnitude."""
-        x, y = meshgrid(
-            linspace(XMIN/ZOOM+XOFFSET, XMAX/ZOOM+XOFFSET, 200),
-            linspace(YMIN/ZOOM, YMAX/ZOOM, 200))
+        xlim, ylim = _window()
+        x, y = meshgrid(linspace(*xlim, 200), linspace(*ylim, 200))
         z = zeros_like(x)
         for i in range(x.shape[0]):
             for j in range(x.shape[1]):
@@ -369,23 +406,24 @@ class ElectricField:
 class Potential:
     """The potential owing to a collection of charges."""
 
-    def __init__(self, charges):
-        """Initializes the field given 'charges'."""
+    def __init__(self, charges: Sequence[Charge]) -> None:
+        """Initializes the potential given 'charges'."""
         self.charges = charges
 
-    def magnitude(self, x):
+    def magnitude(self, x: Points) -> Values:
         """Returns the magnitude of the potential."""
         return sum(charge.V(x) for charge in self.charges)
 
-    def plot(self, zmin=-1.5, zmax=1.5, step=0.25, linewidth=1, linestyle=':'):
-        """Plots the field magnitude."""
+    # pylint: disable=too-many-arguments, too-many-positional-arguments
+    def plot(self, zmin: float = -1.5, zmax: float = 1.5, step: float = 0.25,
+             linewidth: float | None = 1, linestyle: str = ':') -> None:
+        """Plots the equipotential contours."""
 
         if linewidth is None:
             linewidth = matplotlib.rcParams['lines.linewidth']
 
-        x, y = meshgrid(
-            linspace(XMIN/ZOOM+XOFFSET, XMAX/ZOOM+XOFFSET, 200),
-            linspace(YMIN/ZOOM, YMAX/ZOOM, 200))
+        xlim, ylim = _window()
+        x, y = meshgrid(linspace(*xlim, 200), linspace(*ylim, 200))
         z = zeros_like(x)
         for i in range(x.shape[0]):
             for j in range(x.shape[1]):
@@ -401,16 +439,17 @@ class Potential:
 class GaussianCircle:
     """A Gaussian circle with radius r."""
 
-    def __init__(self, x, r, a0=0):
+    def __init__(self, x: Points, r: float, a0: float = 0) -> None:
         """Initializes the Gaussian surface at position vector 'x'
         and given radius 'r'.  'a0' defines an offset angle (in radians) CCW
         from the x-axis.  Use this to identify the axis around which flux
         points should be symmetric."""
-        self.x = x
+        self.x = array(x)
         self.r = r
         self.a0 = a0
 
-    def fluxpoints(self, field, n, uniform=False):
+    def fluxpoints(self, field: ElectricField, n: int,
+                   uniform: bool = False) -> FloatArray:
         """Returns points where field lines should enter/exit the surface.
 
         The flux points are usually chosen so that they are equally separated
@@ -431,7 +470,7 @@ class GaussianCircle:
         else:
             # Get the flux through each point.  Ensure the fluxes are either
             # all in or all out.
-            flux = field.projection(x, a)
+            flux = numpy.asarray(field.projection(x, a))
 
             if numpy.sum(flux) < 0:
                 flux *= -1

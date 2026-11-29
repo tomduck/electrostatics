@@ -24,6 +24,8 @@ import unittest
 # Make electrostatics.py importable when run from any directory
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
+# pylint: disable=wrong-import-position
+import numpy
 from numpy import array, sqrt, cos, fabs, radians, isclose, append
 
 from electrostatics import norm, point_line_distance, angle, is_left
@@ -41,7 +43,7 @@ class TestFunctions(unittest.TestCase):
     def test_norm(self):
         """Tests norm()."""
         self.assertEqual(norm([1, 0]), 1)
-        self.assertTrue((norm([[1, 0], [2, 0]]) == [1, 2]).all())
+        self.assertTrue(numpy.all(norm([[1, 0], [2, 0]]) == [1, 2]))
 
     def test_point_line_distance(self):
         """Tests point_line_distance()."""
@@ -49,9 +51,9 @@ class TestFunctions(unittest.TestCase):
         self.assertEqual(point_line_distance([2, -1], x1, x2), 1/sqrt(2))
         self.assertEqual(point_line_distance([0, 0], x1, x2), 0)
         self.assertEqual(point_line_distance([-2, 1], x1, x2), 1/sqrt(2))
-        self.assertTrue(
-            (point_line_distance([[2, -1], [0, 0], [-2, 1]], x1, x2) ==
-             [1/sqrt(2), 0, 1/sqrt(2)]).all())
+        self.assertTrue(numpy.all(
+            point_line_distance([[2, -1], [0, 0], [-2, 1]], x1, x2) ==
+            [1/sqrt(2), 0, 1/sqrt(2)]))
 
     def test_angle(self):
         """Tests angle()."""
@@ -69,15 +71,15 @@ class TestFunctions(unittest.TestCase):
         self.assertTrue(is_left([0, 1], x1, x2))
         self.assertFalse(is_left([0, -1], x1, x2))
         self.assertFalse(is_left([2, 0], x1, x2))
-        self.assertTrue((is_left([[0, 1], [0, -1], [2, 0]], x1, x2) ==
-                         [True, False, False]).all())
+        self.assertTrue(numpy.all(is_left([[0, 1], [0, -1], [2, 0]], x1, x2) ==
+                                  [True, False, False]))
 
         x1, x2 = [0, 0], [1, 1]
         self.assertTrue(is_left([0, 1], x1, x2))
         self.assertFalse(is_left([0, -1], x1, x2))
         self.assertFalse(is_left([2, 2], x1, x2))
-        self.assertTrue((is_left([[0, 1], [0, -1], [2, 2]], x1, x2) ==
-                         [True, False, False]).all())
+        self.assertTrue(numpy.all(is_left([[0, 1], [0, -1], [2, 2]], x1, x2) ==
+                                  [True, False, False]))
 
 
 class TestPointCharge(unittest.TestCase):
@@ -219,8 +221,8 @@ class TestElectricField(unittest.TestCase):
         self.assertTrue(a([0, 0]) == radians(180))
         self.assertTrue(a([3, 0]) == 0)
         self.assertTrue(a([0, 1]) == radians(180))
-        self.assertTrue((a([[0, 0], [3, 0], [0, 1]]) ==
-                         [radians(180), 0, radians(180)]).all())
+        self.assertTrue(numpy.all(a([[0, 0], [3, 0], [0, 1]]) ==
+                                  [radians(180), 0, radians(180)]))
 
     def test_direction(self):
         """Tests the electric field direction."""
