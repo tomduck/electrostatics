@@ -17,6 +17,7 @@
 
 """Plots field lines for dipole."""
 
+import matplotlib
 from matplotlib import pyplot
 import numpy
 
@@ -78,7 +79,7 @@ finalize_plot()
 
 # Field vectors
 fig = pyplot.figure(figsize=(6, 4.5))
-cmap = pyplot.cm.get_cmap('plasma')
+cmap = matplotlib.colormaps['plasma']
 pyplot.quiver(x, y, u, v, pivot='mid', cmap=cmap, scale=35)
 for charge in charges:
     charge.plot()

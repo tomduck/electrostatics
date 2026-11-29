@@ -21,9 +21,9 @@ import functools
 import numpy
 from numpy import array, arange, linspace, meshgrid, zeros_like, ones_like
 from numpy import log10, sin, cos, arctan2, arccos, sqrt, fabs, cumsum
-from numpy import radians, pi, infty
-from numpy import dot, cross
-from numpy import alltrue, isclose
+from numpy import radians, pi, inf
+from numpy import dot
+from numpy import isclose
 from numpy import where, insert
 from numpy import newaxis
 from numpy.linalg import det
@@ -73,7 +73,9 @@ def point_line_distance(x0, x1, x2):
     """Finds the shortest distance between the point x0 and the line x1 to x2.
     Ref: http://mathworld.wolfram.com/Point-LineDistance3-Dimensional.html"""
     assert x1.shape == x2.shape == (2,)
-    return fabs(cross(x0-x1, x0-x2))/norm(x2-x1)
+    a, b = x0-x1, x0-x2
+    # z-component of the cross product a x b
+    return fabs(a[..., 0]*b[..., 1] - a[..., 1]*b[..., 0])/norm(x2-x1)
 
 @arrayargs
 def angle(x0, x1, x2):
@@ -126,7 +128,7 @@ class PointCharge:
     def E(self, x):  # pylint: disable=invalid-name
         """Electric field vector."""
         if self.q == 0:
-            return 0
+            return numpy.zeros(numpy.shape(x))
         dx = x-self.x
         return (self.q*dx.T/numpy.sum(dx**2, axis=-1)**1.5).T
 
@@ -191,7 +193,7 @@ class LineCharge:
 
         # pylint: disable=invalid-name, invalid-unary-operand-type
         Epara = lam*(1/r2-1/r1)
-        Eperp = -sign*lam*(cos(theta2)-cos(theta1))/where(a == 0, infty, a)
+        Eperp = -sign*lam*(cos(theta2)-cos(theta1))/where(a == 0, inf, a)
 
         # Transform into the coordinate space and return
         dx = x2 - x1
@@ -245,7 +247,7 @@ class FieldLine:
             linewidth = matplotlib.rcParams['lines.linewidth']
 
         x, y = zip(*self.x)
-        pyplot.plot(x, y, '-k', linewidth=linewidth, linestyle=linestyle)
+        pyplot.plot(x, y, color='k', linewidth=linewidth, linestyle=linestyle)
 
         n = int(len(x)/2) if len(x) < 225 else 75
         if startarrows:
@@ -357,7 +359,7 @@ class ElectricField:
                 # pylint: disable=unsupported-assignment-operation
                 z[i, j] = log10(self.magnitude([x[i, j], y[i, j]]))
         levels = arange(nmin, nmax+0.2, 0.2)
-        cmap = pyplot.cm.get_cmap('plasma')
+        cmap = matplotlib.colormaps['plasma']
         pyplot.contourf(x, y, numpy.clip(z, nmin, nmax),
                         10, cmap=cmap, levels=levels, extend='both')
 
@@ -388,7 +390,7 @@ class Potential:
                 # pylint: disable=unsupported-assignment-operation
                 z[i, j] = self.magnitude([x[i, j], y[i, j]])
         # levels = arange(nmin, nmax+0.2, 0.2)
-        # cmap = pyplot.cm.get_cmap('plasma')
+        # cmap = matplotlib.colormaps['plasma']
         pyplot.contour(x, y, z, numpy.arange(zmin, zmax+step, step),
                        linewidths=linewidth, linestyles=linestyle, colors='k')
 
@@ -431,7 +433,7 @@ class GaussianCircle:
 
             if numpy.sum(flux) < 0:
                 flux *= -1
-            assert alltrue(flux > 0)
+            assert numpy.all(flux > 0)
 
         # Create an integrated flux curve
         intflux = insert(cumsum((flux[:-1]+flux[1:])/2), 0, 0)

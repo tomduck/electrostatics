@@ -17,8 +17,12 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
-import unittest
+import os
 import sys
+import unittest
+
+# Make electrostatics.py importable when run from any directory
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
 from numpy import array, sqrt, cos, fabs, radians, isclose, append
 
@@ -92,6 +96,12 @@ class TestPointCharge(unittest.TestCase):
         self.assertTrue((E([[1, 0], [2, 0], [1, 1]]) ==
                          [[2, 0], [0.5, 0], [1/sqrt(2), 1/sqrt(2)]]).all())
 
+    def test_E_zero_charge(self):
+        """Tests that a zero charge gives a zero field of the right shape."""
+        E = PointCharge(0, [0, 0]).E
+        self.assertTrue((E([1, 0]) == [0, 0]).all())
+        self.assertTrue((E([[1, 0], [2, 0]]) == [[0, 0], [0, 0]]).all())
+
     def test_V(self):
         """Tests the potential."""
         V = self.charge.V
@@ -119,8 +129,9 @@ class TestPointChargeFlatland(unittest.TestCase):
                          [[2, 0], [1, 0], [1, 1]]).all())
 
     def test_V(self):
-        """Tests the potential."""
-        pass
+        """Tests that the potential is not implemented."""
+        with self.assertRaises(RuntimeError):
+            self.charge.V([1, 0])
 
 
 class TestLineCharge(unittest.TestCase):
@@ -303,27 +314,7 @@ class TestGaussianCircle(unittest.TestCase):
 
 def main():
     """Runs the unit tests"""
-
-    suite = unittest.TestSuite()
-
-    suite.addTests(unittest.makeSuite(TestFunctions))
-    suite.addTests(unittest.makeSuite(TestPointCharge))
-    suite.addTests(unittest.makeSuite(TestLineCharge))
-    suite.addTests(unittest.makeSuite(TestElectricField))
-    suite.addTests(unittest.makeSuite(TestGaussianCircle))
-
-    result = unittest.TextTestRunner(verbosity=1).run(suite)
-
-    n_errors = len(result.errors)
-    n_failures = len(result.failures)
-
-    if n_errors or n_failures:
-        print('\n\nSummary: %d errors and %d failures reported\n'%\
-            (n_errors, n_failures))
-
-    print()
-
-    sys.exit(n_errors+n_failures)
+    unittest.main()
 
 
 if __name__ == '__main__':
