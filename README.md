@@ -8,11 +8,13 @@ electrostatics 0.2.0
 Installation
 ------------
 
-Install into python by executing
+Requires Python 3.11 or later.  Install with
 
 ~~~
-# pip install git+https://github.com/tomduck/electrostatics.git --user
+pip install git+https://github.com/tomduck/electrostatics.git
 ~~~
+
+The dependencies (numpy, scipy and matplotlib) are installed automatically.
 
 
 Examples

@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "electrostatics"
+version = "0.2.0"
+description = "Electrostatics calculations and field line diagrams."
+readme = "README.md"
+license = "GPL-3.0-only"
+license-files = ["LICENSE"]
+authors = [{ name = "Thomas J. Duck", email = "tomduck@tomduck.ca" }]
+requires-python = ">=3.11"
+dependencies = [
+    "numpy",
+    "scipy",
+    "matplotlib>=3.5",
+]
+keywords = ["electrostatics", "electric field", "field lines", "potential", "physics"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Education",
+    "Intended Audience :: Science/Research",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Topic :: Scientific/Engineering :: Physics",
+    "Topic :: Scientific/Engineering :: Visualization",
+]
+
+[project.urls]
+Homepage = "https://github.com/tomduck/electrostatics"
+Issues = "https://github.com/tomduck/electrostatics/issues"
+
+[tool.setuptools]
+py-modules = ["electrostatics"]
