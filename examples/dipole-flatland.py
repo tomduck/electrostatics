@@ -31,8 +31,7 @@ XOFFSET = 0
 
 electrostatics.init(XMIN, XMAX, YMIN, YMAX, ZOOM, XOFFSET)
 
-# Set up the charges and electric field.  The point with charge 0 is a
-# termination point (0 electric field).
+# Set up the charges and electric field
 charges = [PointChargeFlatland(1, [-1, 0]),
            PointChargeFlatland(-1, [1, 0])]
 field = ElectricField(charges)

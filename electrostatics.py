@@ -71,7 +71,7 @@ def norm(x):
 @arrayargs
 def point_line_distance(x0, x1, x2):
     """Finds the shortest distance between the point x0 and the line x1 to x2.
-    Ref: http://mathworld.wolfram.com/Point-LineDistance3-Dimensional.html"""
+    Ref: https://mathworld.wolfram.com/Point-LineDistance3-Dimensional.html"""
     assert x1.shape == x2.shape == (2,)
     a, b = x0-x1, x0-x2
     # z-component of the cross product a x b
@@ -178,7 +178,8 @@ class LineCharge:
 
     def E(self, x):  # pylint: disable=invalid-name
         """Electric field vector.
-        Ref: http://www.phys.uri.edu/gerhard/PHY204/tsl31.pdf
+        Ref: https://web.archive.org/web/20240203203848/
+             http://www.phys.uri.edu/gerhard/PHY204/tsl31.pdf
         """
         x = array(x)
         x1, x2, lam = self.x1, self.x2, self.lam
@@ -216,7 +217,7 @@ class LineCharge:
 
     def V(self, x):  # pylint: disable=invalid-name
         """Potential.
-        Ref: https://aapt.scitation.org/doi/pdf/10.1119/1.2348889
+        Ref: https://doi.org/10.1119/1.2348889
         """
         r1 = norm(x-self.x1)
         r2 = norm(x-self.x2)
@@ -297,10 +298,11 @@ class ElectricField:
 
     def line(self, x0):
         """Returns the field line passing through x0.
-        Refs: http://folk.uib.no/fcihh/seminar/lec1.pdf and lect2.pdf
-              http://numbercrunch.de/blog/2013/05/visualizing-streamlines/
-        and especially: "Electric field lines don't work",
-        http://scitation.aip.org/content/aapt/journal/ajp/64/6/10.1119/1.18237
+        Refs: http://folk.uib.no/fcihh/seminar/lec1.pdf and lect2.pdf (archived
+              at https://web.archive.org/)
+              https://www.numbercrunch.de/blog/2013/05/visualizing-streamlines/
+        and especially: "Electric field line diagrams don't work",
+        https://doi.org/10.1119/1.18237
         """
 
         if None in [XMIN, XMAX, YMIN, YMAX]:
