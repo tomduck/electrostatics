@@ -1,4 +1,21 @@
 
+electrostatics 0.3.0 (2026-11-29)
+
+    * Updated for NumPy 2, Matplotlib 3.9+ and Python 3.13.  Requires
+      Python 3.11 or later.
+    * Field lines are traced with SciPy's RK45 solver instead of the
+      legacy ode(), and plot grids are computed in one call.  The
+      examples run about ten times faster; figures are visually
+      unchanged.
+    * Fixed a crash under NumPy 2 when a zero charge (q=0) marks a
+      zero-field point.
+    * Added Charge.distance().  Removed the arrayargs decorator.
+    * Added type hints, and pylint and pyright configuration.
+    * Replaced setup.py and ez_setup.py with pyproject.toml.
+    * Added scripts/make-images.py and regenerated the images.
+    * README: corrected the citation, fixed dead links, and added the
+      Line and Dipole in Flatland examples.
+
 electrostatics 0.2.0 (2019-09-10)
 
     * Added potential calculations and equipotential contour plotting.

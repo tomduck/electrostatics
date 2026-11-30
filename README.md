@@ -1,5 +1,5 @@
 
-electrostatics 0.2.0
+electrostatics 0.3.0
 ====================
 
 *electrostatics.py* is a Python module for electrostatics field and potential calculations, and field line and equipotential contour plots.
