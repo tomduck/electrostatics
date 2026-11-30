@@ -30,7 +30,7 @@ from numpy import array, sqrt, cos, fabs, radians, isclose, append
 
 from electrostatics import norm, point_line_distance, angle, is_left
 from electrostatics import PointCharge, PointChargeFlatland, LineCharge
-from electrostatics import ElectricField, GaussianCircle
+from electrostatics import ElectricField, GaussianCircle, init
 
 # pylint: disable=invalid-name
 
@@ -104,6 +104,14 @@ class TestPointCharge(unittest.TestCase):
         self.assertTrue((E([1, 0]) == [0, 0]).all())
         self.assertTrue((E([[1, 0], [2, 0]]) == [[0, 0], [0, 0]]).all())
 
+    def test_distance(self):
+        """Tests the distance to the charge."""
+        self.assertEqual(self.charge.distance([3, 4]), 5)
+        self.assertTrue(numpy.all(
+            self.charge.distance([[3, 4], [0, 2]]) == [5, 2]))
+        self.assertTrue(self.charge.is_close([0.005, 0]))
+        self.assertFalse(self.charge.is_close([0.02, 0]))
+
     def test_V(self):
         """Tests the potential."""
         V = self.charge.V
@@ -144,6 +152,19 @@ class TestLineCharge(unittest.TestCase):
         self.charge1a = LineCharge(2, [-1, 0], [1, 0])
         self.charge1b = LineCharge(2, [1, 0], [-1, 0])
         self.charge2 = LineCharge(6, [0, -1], [0, 1])
+
+    def test_distance(self):
+        """Tests the distance to the nearest point on the line."""
+        distance = self.charge1a.distance  # Line from (-1, 0) to (1, 0)
+        self.assertTrue(isclose(distance([0, 2]), 2))
+        self.assertTrue(isclose(distance([0.5, -2]), 2))
+        self.assertTrue(isclose(distance([3, 0]), 2))  # Beyond the end
+        self.assertTrue(isclose(distance([-1, 3]), 3))  # Above the end
+        self.assertTrue(numpy.all(isclose(
+            distance([[0, 2], [3, 0], [-4, 4]]), [2, 2, 5])))
+        self.assertTrue(self.charge1a.is_close([0.3, 0.005]))
+        self.assertFalse(self.charge1a.is_close([0.3, 0.02]))
+        self.assertFalse(self.charge1a.is_close([1.015, 0]))
 
     def test_q(self):
         """Tests the total charge."""
@@ -256,6 +277,48 @@ class TestElectricField(unittest.TestCase):
                                 sqrt(2)*cos(a2)))
         self.assertTrue(isclose(projection([[0, 0], [3, 0], [0, 1]], a1),
                                 array([4, -0.375, sqrt(2)])*cos(a2)).all())
+
+
+class TestFieldLines(unittest.TestCase):
+    """Tests ElectricField.line()."""
+
+    def setUp(self):
+        """Sets the domain."""
+        init(-10, 10, -10, 10)
+
+    def test_dipole(self):
+        """Tests that a line ends at both charges of a dipole."""
+        charges = [PointCharge(2, [1, 0]), PointCharge(-2, [-1, 0])]
+        field = ElectricField(charges)
+        x = array(field.line([0, 0.5]).x)
+        self.assertLess(charges[0].distance(x[0]), charges[0].R)
+        self.assertLess(charges[1].distance(x[-1]), charges[1].R)
+        # Points are spaced dt apart along the line (except the final ones)
+        steps = norm(numpy.diff(x[1:-1], axis=0))
+        self.assertTrue(numpy.all(isclose(steps, field.dt, rtol=1e-3)))
+
+    def test_zero_field_point(self):
+        """Tests that an axis line stops at a zero-field marker (q=0).  Along
+        the axis the field reverses at the marker, so an integrator can step
+        straight over it."""
+        charges = [PointCharge(1, [-2, 0]), PointCharge(1, [2, 0]),
+                   PointCharge(0, [0, 0])]
+        field = ElectricField(charges)
+        x = array(field.line([-1.913, 0]).x)
+        self.assertLess(charges[0].distance(x[0]), charges[0].R)
+        self.assertLess(charges[2].distance(x[-1]), charges[2].R)
+        # The line goes straight there, without overshooting and doubling
+        # back: x increases at every point, and the count matches the length
+        self.assertTrue(numpy.all(numpy.diff(x[:, 0]) > 0))
+        self.assertLessEqual(len(x), 2 + 2/field.dt)
+
+    def test_leaves_domain(self):
+        """Tests that a line ends where it leaves the domain."""
+        field = ElectricField([PointCharge(1, [0, 0])])
+        x = array(field.line([0.5, 0]).x)
+        self.assertLess(norm(x[0]), PointCharge.R)
+        self.assertTrue(9.99 < x[-1][0] < 10.01)
+        self.assertTrue(numpy.all(fabs(x[:, 1]) < 1e-9))
 
 
 class TestGaussianCircle(unittest.TestCase):

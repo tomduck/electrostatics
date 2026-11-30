@@ -21,7 +21,7 @@ from typing import Any, Protocol, TypeAlias
 
 import numpy
 import numpy.typing as npt
-from numpy import array, arange, linspace, meshgrid, zeros_like, ones_like
+from numpy import array, arange, linspace, meshgrid, ones_like
 from numpy import log10, sin, cos, arctan2, arccos, sqrt, fabs, cumsum
 from numpy import radians, pi, inf
 from numpy import dot
@@ -30,7 +30,7 @@ from numpy import where, insert
 from numpy import newaxis
 from numpy.linalg import det
 
-from scipy.integrate import ode
+from scipy.integrate import RK45
 from scipy.interpolate import splrep, splev
 
 import matplotlib
@@ -77,6 +77,12 @@ def _window() -> tuple[tuple[float, float], tuple[float, float]]:
     """Returns the x and y limits of the plotted window."""
     xmin, xmax, ymin, ymax, zoom, xoffset = _domain()
     return (xmin/zoom+xoffset, xmax/zoom+xoffset), (ymin/zoom, ymax/zoom)
+
+def _grid(n: int = 200) -> tuple[FloatArray, FloatArray]:
+    """Returns x and y coordinate arrays for an n x n grid over the window."""
+    xlim, ylim = _window()
+    x, y = meshgrid(linspace(*xlim, n), linspace(*ylim, n))
+    return x, y
 
 def norm(x: Points) -> Values:
     """Returns the magnitude of the vector x."""
@@ -144,6 +150,12 @@ class Charge(Protocol):
         """Potential."""
         ...
 
+    R: float  # The effective radius of the charge
+
+    def distance(self, x: Points) -> Values:
+        """Returns the distance from the point(s) x to the charge."""
+        ...
+
     def is_close(self, x: Points) -> bool:
         """Returns True if the point x is close to the charge."""
         ...
@@ -173,9 +185,13 @@ class PointCharge:
         """Potential."""
         return self.q/norm(x-self.x)
 
+    def distance(self, x: Points) -> Values:
+        """Returns the distance from the point(s) x to the charge."""
+        return norm(x-self.x)
+
     def is_close(self, x: Points) -> bool:
         """Returns True if x is close to the charge; false otherwise."""
-        return bool(norm(x-self.x) < self.R)
+        return bool(self.distance(x) < self.R)
 
     def plot(self) -> None:
         """Plots the charge."""
@@ -242,16 +258,18 @@ class LineCharge:
 
         return Eperp * (array([-dx[1], dx[0]])/norm(dx)) + Epara * (dx/norm(dx))
 
-    def is_close(self, x: Points) -> bool:
-        """Returns True if x is close to the charge."""
-
+    def distance(self, x: Points) -> Values:
+        """Returns the distance from the point(s) x to the nearest point on
+        the line."""
         theta1 = angle(x, self.x1, self.x2)
         theta2 = angle(x, self.x2, self.x1)
+        beside = (theta1 < radians(90)) & (theta2 < radians(90))
+        return where(beside, point_line_distance(x, self.x1, self.x2),
+                     numpy.minimum(norm(self.x1-x), norm(self.x2-x)))
 
-        if theta1 < radians(90) and theta2 < radians(90):
-            return bool(point_line_distance(x, self.x1, self.x2) < self.R)
-        r = numpy.min(array([norm(self.x1-x), norm(self.x2-x)]), axis=0)
-        return bool(r < self.R)
+    def is_close(self, x: Points) -> bool:
+        """Returns True if x is close to the charge."""
+        return bool(self.distance(x) < self.R)
 
     def V(self, x: Points) -> Values:
         """Potential.
@@ -306,7 +324,10 @@ class FieldLine:
 class ElectricField:
     """The electric field owing to a collection of charges."""
 
-    dt0 = 0.01  # The time step for integrations
+    # The spacing of the points along a field line.  It must be less than
+    # the diameter 2R of the charges, so that a line that reaches a charge
+    # always has a point within R of it, however large the solver's steps.
+    dt = 0.008
 
     def __init__(self, charges: Sequence[Charge]) -> None:
         """Initializes the field given 'charges'."""
@@ -343,60 +364,56 @@ class ElectricField:
         https://doi.org/10.1119/1.18237
         """
 
+        x0 = array(x0, dtype=float)
+
+        # Trace the line forward and backward from x0, then join the halves
+        # (dropping the duplicated starting point)
+        forward, backward = self._half_line(x0, 1), self._half_line(x0, -1)
+        return FieldLine(list(backward[:0:-1]) + list(forward))
+
+    def _half_line(self, x0: FloatArray, sign: int) -> FloatArray:
+        """Traces the field line from x0, forward (sign=1) or backward
+        (sign=-1).  The field direction is a unit vector, so t is the
+        distance along the line.  Points are output every dt; the line ends
+        with the first point that is at a charge or outside the domain."""
+
         xmin, xmax, ymin, ymax, _, _ = _domain()
+        tmax = 10*((xmax-xmin) + (ymax-ymin))  # A bound on the line length
 
-        # Set up integrator for the field line
-        def streamline(_t: float, y: FloatArray) -> list[float]:
-            return list(self.direction(y))
-        solver = ode(streamline).set_integrator('vode')
+        def streamline(_t: float, y: FloatArray) -> FloatArray:
+            return self.direction(y)
 
-        # Initialize the coordinate lists
-        x: list[Points] = [x0]
+        solver = RK45(streamline, 0, x0, sign*tmax, rtol=1e-6, atol=1e-9)
+        points, k = [x0[newaxis]], 1  # k is the index of the next point
+        while solver.status == 'running':
+            solver.step()
+            n = int(abs(solver.t)/self.dt)  # Last point index in this step
+            if n < k:
+                continue
+            y = solver.dense_output()(sign*self.dt*arange(k, n+1)).T
+            flags = self._stops(y)
+            if flags.any():
+                points.append(y[:numpy.argmax(flags)+1])
+                break
+            points.append(y)
+            k = n + 1
+        return numpy.concatenate(points)
 
-        # Integrate in both the forward and backward directions
-        dt = 0.008
-
-        # Solve in both the forward and reverse directions
-        for sign in [1, -1]:
-
-            # Set the starting coordinates and time
-            solver.set_initial_value(x0, 0)
-
-            # Integrate field line over successive time steps
-            while solver.successful():
-
-                # Find the next step
-                solver.integrate(solver.t + sign*dt)
-
-                # Save the coordinates
-                if sign > 0:
-                    x.append(solver.y)
-                else:
-                    x.insert(0, solver.y)
-
-                # Check if line connects to a charge
-                flag = False
-                for c in self.charges:
-                    if c.is_close(solver.y):
-                        flag = True
-                        break
-
-                # Terminate line at charge or if it leaves the area of interest
-                if flag or not (xmin < solver.y[0] < xmax) or \
-                  not ymin < solver.y[1] < ymax:
-                    break
-
-        return FieldLine(x)
+    def _stops(self, y: FloatArray) -> BoolArray:
+        """Flags the points y (shape (N, 2)) that are at a charge or outside
+        the domain, where field lines end."""
+        xmin, xmax, ymin, ymax, _, _ = _domain()
+        flags = (y[:, 0] <= xmin) | (y[:, 0] >= xmax) | \
+                (y[:, 1] <= ymin) | (y[:, 1] >= ymax)
+        for c in self.charges:
+            flags |= numpy.asarray(c.distance(y)) < c.R
+        return flags
 
     def plot(self, nmin: float = -3.5, nmax: float = 1.5) -> None:
         """Plots the field magnitude."""
-        xlim, ylim = _window()
-        x, y = meshgrid(linspace(*xlim, 200), linspace(*ylim, 200))
-        z = zeros_like(x)
-        for i in range(x.shape[0]):
-            for j in range(x.shape[1]):
-                # pylint: disable=unsupported-assignment-operation
-                z[i, j] = log10(self.magnitude([x[i, j], y[i, j]]))
+        x, y = _grid()
+        points = numpy.stack([x.ravel(), y.ravel()], axis=-1)
+        z = log10(numpy.asarray(self.magnitude(points))).reshape(x.shape)
         levels = arange(nmin, nmax+0.2, 0.2)
         cmap = matplotlib.colormaps['plasma']
         pyplot.contourf(x, y, numpy.clip(z, nmin, nmax),
@@ -422,13 +439,9 @@ class Potential:
         if linewidth is None:
             linewidth = matplotlib.rcParams['lines.linewidth']
 
-        xlim, ylim = _window()
-        x, y = meshgrid(linspace(*xlim, 200), linspace(*ylim, 200))
-        z = zeros_like(x)
-        for i in range(x.shape[0]):
-            for j in range(x.shape[1]):
-                # pylint: disable=unsupported-assignment-operation
-                z[i, j] = self.magnitude([x[i, j], y[i, j]])
+        x, y = _grid()
+        points = numpy.stack([x.ravel(), y.ravel()], axis=-1)
+        z = numpy.asarray(self.magnitude(points)).reshape(x.shape)
         # levels = arange(nmin, nmax+0.2, 0.2)
         # cmap = matplotlib.colormaps['plasma']
         pyplot.contour(x, y, z, numpy.arange(zmin, zmax+step, step),
